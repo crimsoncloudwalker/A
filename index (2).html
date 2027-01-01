@@ -1,0 +1,2387 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>电子云图 3D · 氢原子与杂化轨道</title>
+<style>
+  :root {
+    --bg: #070a10;
+    --panel: #0d1322;
+    --panel-soft: rgba(8, 13, 24, 0.82);
+    --border: rgba(90, 140, 255, 0.24);
+    --text: #e6eefc;
+    --muted: #8ea4cc;
+    --accent: #38bdf8;
+    --green: #34d399;
+    --danger: #fb7185;
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; width: 100%; height: 100%; overflow: hidden;
+    background: var(--bg); color: var(--text);
+    font-family: system-ui, -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif;
+    user-select: none;
+  }
+  #app { display: flex; width: 100vw; height: 100vh; overflow: hidden; }
+
+  .sidebar {
+    flex: 0 0 auto; height: 100%; background: var(--panel);
+    overflow-y: auto; overflow-x: hidden; padding: 10px;
+    display: flex; flex-direction: column; gap: 9px;
+  }
+  .sidebar::-webkit-scrollbar { width: 6px; }
+  .sidebar::-webkit-scrollbar-thumb { background: rgba(120,160,255,0.28); border-radius: 3px; }
+  #leftPanel { width: 292px; border-right: 1px solid var(--border); }
+  #rightPanel { width: 236px; border-left: 1px solid var(--border); }
+
+  #stage {
+    flex: 1 1 auto; position: relative; min-width: 0; height: 100%;
+    background: radial-gradient(circle at 50% 50%, #0b1222 0%, #06090f 75%);
+    touch-action: none;
+  }
+  #glCanvas, #overlayCanvas {
+    position: absolute; inset: 0; width: 100%; height: 100%; display: block;
+  }
+  #overlayCanvas { pointer-events: none; }
+
+  /* 中间待机界面 */
+  #standbyOverlay {
+    position: absolute; inset: 0; z-index: 4;
+    display: flex; align-items: center; justify-content: center;
+    background:
+      radial-gradient(circle at 50% 45%, rgba(28, 54, 92, 0.44) 0%, rgba(6, 9, 15, 0.92) 68%);
+    transition: opacity 0.25s ease;
+  }
+  #standbyOverlay.hidden {
+    opacity: 0;
+    pointer-events: none;
+    visibility: hidden;
+  }
+  .standby-card {
+    width: min(440px, 82%);
+    padding: 26px 28px;
+    border-radius: 16px;
+    background: rgba(10, 17, 31, 0.86);
+    border: 1px solid rgba(90, 140, 255, 0.30);
+    box-shadow: 0 18px 50px rgba(0,0,0,0.45), inset 0 0 32px rgba(56,189,248,0.05);
+    text-align: center;
+    backdrop-filter: blur(8px);
+  }
+  .standby-orb {
+    width: 86px; height: 86px; margin: 0 auto 16px;
+    border-radius: 50%;
+    background:
+      radial-gradient(circle at 36% 32%, rgba(244,114,182,0.85) 0%, rgba(168,85,247,0.45) 28%, rgba(56,189,248,0.20) 55%, transparent 72%),
+      radial-gradient(circle at 50% 50%, rgba(56,189,248,0.18), transparent 70%);
+    border: 1px solid rgba(125,211,252,0.35);
+    box-shadow: 0 0 28px rgba(56,189,248,0.22), inset 0 0 22px rgba(244,114,182,0.14);
+    position: relative;
+  }
+  .standby-orb::before,
+  .standby-orb::after {
+    content: "";
+    position: absolute;
+    inset: -8px;
+    border-radius: 50%;
+    border: 1px dashed rgba(125,211,252,0.24);
+  }
+  .standby-orb::after {
+    inset: -18px;
+    border-color: rgba(244,114,182,0.16);
+  }
+  .standby-title {
+    font-size: 19px; font-weight: 800; letter-spacing: 0.4px;
+    margin-bottom: 8px; color: #e9f2ff;
+  }
+  .standby-sub {
+    font-size: 13px; line-height: 1.7; color: #9fb5d9;
+    margin-bottom: 14px;
+  }
+  .standby-steps {
+    text-align: left;
+    display: inline-block;
+    margin: 0 auto;
+    font-size: 12.5px;
+    line-height: 1.9;
+    color: #c6d7f5;
+    background: rgba(15, 25, 45, 0.55);
+    border: 1px solid rgba(120,160,255,0.14);
+    border-radius: 10px;
+    padding: 10px 14px;
+  }
+  .standby-steps b { color: var(--accent); }
+  .standby-error {
+    margin-top: 12px;
+    min-height: 18px;
+    font-size: 12px;
+    color: var(--danger);
+  }
+
+  #topHud {
+    position: absolute; top: 12px; left: 50%; transform: translateX(-50%);
+    z-index: 5; padding: 5px 14px; border-radius: 999px;
+    background: rgba(8, 13, 25, 0.70); border: 1px solid rgba(90, 140, 255, 0.22);
+    font-size: 13.5px; font-weight: 700; color: #dceaff; pointer-events: none; white-space: nowrap;
+  }
+  #bottomHud {
+    position: absolute; bottom: 9px; left: 50%; transform: translateX(-50%);
+    z-index: 5; font-size: 11.5px; color: rgba(170, 195, 235, 0.58); pointer-events: none; white-space: nowrap;
+  }
+
+  .card {
+    background: var(--panel-soft); border: 1px solid rgba(120, 160, 255, 0.14);
+    border-radius: 10px; padding: 9px 10px;
+  }
+  .card-title {
+    font-size: 11px; color: var(--muted); text-transform: uppercase;
+    letter-spacing: 0.6px; margin-bottom: 7px;
+    display: flex; justify-content: space-between; align-items: center;
+  }
+
+  #radialCanvas {
+    width: 100%; height: 162px; display: block;
+    background: #09101d; border-radius: 7px; border: 1px solid rgba(255,255,255,0.06);
+  }
+  #orbitalInfo { margin-top: 7px; font-size: 12.5px; line-height: 1.55; color: #b7c8e8; }
+  #orbitalName { color: var(--accent); font-weight: 700; font-size: 14px; }
+  #pointSummary { color: #7dd3fc; font-size: 11px; font-weight: 400; }
+
+  .row { display: flex; align-items: center; gap: 7px; margin-bottom: 7px; font-size: 12.5px; }
+  .row:last-child { margin-bottom: 0; }
+  .row label { width: 78px; color: #c6d7f5; flex-shrink: 0; font-size: 12px; }
+  .row input[type="range"] { flex: 1; min-width: 40px; accent-color: #38bdf8; }
+  .row .val { width: 48px; text-align: right; color: var(--accent); font-weight: 600; font-variant-numeric: tabular-nums; font-size: 12px; }
+  .row .subval { color: var(--green); font-size: 11px; min-width: 44px; }
+  .hint { color: var(--muted); font-size: 11px; line-height: 1.45; margin-top: 5px; }
+
+  input[type="number"], select {
+    padding: 5px 8px; border-radius: 6px; border: 1px solid rgba(120,160,255,0.32);
+    background: #0b1324; color: var(--text); font-size: 12.5px;
+  }
+  input[type="number"] { width: 92px; }
+  input[type="number"]::placeholder { color: #5d7399; }
+  select { flex: 1; min-width: 0; }
+
+  .q-row { margin-bottom: 8px; }
+  .q-row:last-child { margin-bottom: 0; }
+  .q-label { display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px; font-size: 12px; color: #c6d7f5; }
+  .q-label .small { color: var(--muted); font-size: 11px; }
+  .q-input-wrap { display: flex; align-items: center; gap: 7px; }
+  .q-input-wrap input { width: 100%; }
+
+  button {
+    padding: 6px 10px; border-radius: 6px; border: 1px solid rgba(120,160,255,0.28);
+    background: #15233e; color: var(--text); cursor: pointer; font-size: 12px;
+  }
+  button:hover { background: #1e3157; }
+  button.primary { background: #2563eb; border-color: #3b82f6; font-weight: 700; }
+  button.primary:hover { background: #1d4ed8; }
+  button.active { background: #0ea5e9; border-color: #38bdf8; color: #02111f; font-weight: 700; }
+
+  .btn-grid { display: flex; flex-wrap: wrap; gap: 6px; }
+  .check-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 8px; }
+  .check-grid label { display: inline-flex; align-items: center; gap: 5px; cursor: pointer; color: #c6d7f5; font-size: 12px; white-space: nowrap; }
+  .mode-switch { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-bottom: 8px; }
+
+  @media (max-width: 960px) {
+    #leftPanel { width: 252px; }
+    #rightPanel { width: 200px; }
+    #radialCanvas { height: 140px; }
+    .row label { width: 64px; }
+  }
+</style>
+</head>
+<body>
+<div id="app">
+
+  <aside id="leftPanel" class="sidebar">
+    <div class="card">
+      <div class="card-title">
+        <span id="chartHeader">径向概率分布</span>
+        <span id="pointSummary"></span>
+      </div>
+      <canvas id="radialCanvas"></canvas>
+      <div id="orbitalInfo">
+        当前轨道：<span id="orbitalName">—</span><br />
+        <span id="rmaxInfo">最概然半径 r_max = —</span>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-title">轨道参数（需自己填写）</div>
+      <div class="mode-switch">
+        <button id="modeAtomic" class="active">单电子轨道</button>
+        <button id="modeHybrid">杂化轨道</button>
+      </div>
+
+      <div id="atomicControls">
+        <div class="q-row">
+          <div class="q-label">
+            <span>主量子数 n</span>
+            <span class="small">n ≥ 1（建议 1~6）</span>
+          </div>
+          <div class="q-input-wrap">
+            <input id="inputN" type="number" min="1" max="6" step="1" value="" placeholder="例如 3" />
+          </div>
+        </div>
+
+        <div class="q-row">
+          <div class="q-label">
+            <span>角量子数 l</span>
+            <span class="small" id="hintL">0 ≤ l ≤ n-1</span>
+          </div>
+          <div class="q-input-wrap">
+            <input id="inputL" type="number" min="0" max="5" step="1" value="" placeholder="0 ~ n-1" />
+          </div>
+        </div>
+
+        <div class="q-row">
+          <div class="q-label">
+            <span>磁量子数 m</span>
+            <span class="small" id="hintM">-l ≤ m ≤ +l</span>
+          </div>
+          <div class="q-input-wrap">
+            <input id="inputM" type="number" min="-5" max="5" step="1" value="" placeholder="-l ~ +l" />
+          </div>
+        </div>
+
+        <div class="hint">
+          n：能层大小；l：形状 (s/p/d/f…)；m：空间取向。<br>
+          填好后点击右侧「生成电子云」。
+        </div>
+      </div>
+
+      <div id="hybridControls" style="display:none;">
+        <div class="q-row">
+          <div class="q-label">
+            <span>杂化类型</span>
+            <span class="small">先选择类型</span>
+          </div>
+          <div class="q-input-wrap">
+            <select id="hybridType">
+              <option value="" selected>-- 请选择杂化类型 --</option>
+              <option value="sp">sp (2个, 180°)</option>
+              <option value="sp2">sp² (3个, 120°)</option>
+              <option value="sp3">sp³ (4个, 109.5°)</option>
+              <option value="sp3d">sp³d (5个, 三角双锥)</option>
+              <option value="sp3d2">sp³d² (6个, 八面体)</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="q-row">
+          <div class="q-label">
+            <span>显示轨道</span>
+            <span class="small">可只看某一个</span>
+          </div>
+          <div class="q-input-wrap">
+            <select id="hybridPick">
+              <option value="">-- 请先选择杂化类型 --</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="hint">
+          选好后点击右侧「生成电子云」。<br>
+          单个杂化轨道可看到大瓣与小尾瓣。
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-title">显示选项</div>
+      <div class="check-grid">
+        <label><input type="checkbox" id="chkAxes" checked /> 坐标轴 (a₀)</label>
+        <label><input type="checkbox" id="chkIso" checked /> 95% 界面</label>
+        <label><input type="checkbox" id="chkContour" /> 界面轮廓线</label>
+        <label><input type="checkbox" id="chkPoints" checked /> 显示点云</label>
+        <label><input type="checkbox" id="chkNucleus" checked /> 原子核</label>
+        <label><input type="checkbox" id="chkRotate" /> 自动旋转</label>
+        <label><input type="checkbox" id="chkDynamic" checked /> 点云随机刷新</label>
+      </div>
+    </div>
+  </aside>
+
+  <main id="stage">
+    <canvas id="glCanvas"></canvas>
+    <canvas id="overlayCanvas"></canvas>
+
+    <!-- 默认待机中间界面 -->
+    <div id="standbyOverlay">
+      <div class="standby-card">
+        <div class="standby-orb"></div>
+        <div class="standby-title">电子云图 3D · 等待输入</div>
+        <div class="standby-sub">
+          目前尚未生成轨道。请先在左侧填入量子数，或选择杂化轨道，再点击生成。
+        </div>
+        <div class="standby-steps">
+          <div>① 单电子轨道：填写 <b>n</b>、<b>l</b>、<b>m</b></div>
+          <div>② 或切换到 <b>杂化轨道</b>，选择 sp / sp² / sp³…</div>
+          <div>③ 点击右侧 <b>「生成电子云」</b></div>
+        </div>
+        <div id="standbyError" class="standby-error"></div>
+      </div>
+    </div>
+
+    <div id="topHud">电子云图 · 等待输入</div>
+    <div id="bottomHud">生成后可：左键拖动旋转 · 滚轮/双指缩放 · 右键拖动平移</div>
+  </main>
+
+  <aside id="rightPanel" class="sidebar">
+    <div class="card">
+      <div class="card-title">生成与视角</div>
+
+      <button id="btnGenerate" class="primary" style="width:100%; padding:8px 10px; margin-bottom:8px;">
+        生成电子云
+      </button>
+
+      <div class="row">
+        <label>总点数</label>
+        <input id="inputCount" type="number" value="8000" min="1000" max="15000" step="1000" />
+      </div>
+
+      <div class="btn-grid" style="margin-bottom:8px;">
+        <button id="btnPause" style="flex:1;">暂停刷新</button>
+        <button id="btnResample" style="flex:1;">重新随机</button>
+      </div>
+
+      <div class="row">
+        <label>缩放细节</label>
+        <input id="sliderZoom" type="range" min="0.3" max="4.0" step="0.05" value="1" />
+        <span id="valZoom" class="val">1.00×</span>
+      </div>
+      <div class="btn-grid" style="margin-bottom:7px;">
+        <button id="btnZoomOut" style="flex:1;">缩小 −</button>
+        <button id="btnZoomIn" style="flex:1;">放大 +</button>
+      </div>
+
+      <div class="row">
+        <label>更新间隔</label>
+        <input id="sliderInterval" type="range" min="200" max="3000" step="100" value="800" />
+        <span id="valInterval" class="val">0.8s</span>
+      </div>
+
+      <div class="row">
+        <label>动画速度</label>
+        <input id="sliderSpeed" type="range" min="20" max="300" step="10" value="120" />
+        <span id="valSpeed" class="val">120</span>
+      </div>
+
+      <div class="btn-grid" style="margin-top:8px;">
+        <button id="btnFrontView" style="flex:1;">正视子</button>
+        <button id="btnResetView" style="flex:1;">重置视角</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-title">剖面视图</div>
+      <div class="btn-grid" id="clipButtons">
+        <button data-clip="none" class="active">无剖面</button>
+        <button data-clip="xy">XY 平面</button>
+        <button data-clip="xz">XZ 平面</button>
+        <button data-clip="yz">YZ 平面</button>
+      </div>
+      <div class="btn-grid" style="margin-top:7px;">
+        <button id="btnFlipClip" style="width:100%;">翻转保留侧</button>
+      </div>
+      <div class="hint">生成后可用；默认切掉朝前一半、保留后侧并露出原子核。</div>
+    </div>
+
+    <div class="card">
+      <div class="card-title">说明</div>
+      <div class="hint" style="margin-top:0;">
+        · 初始不预填参数，也不自动生成<br>
+        · 输入 n、l、m 后点击「生成电子云」<br>
+        · 支持 sp / sp² / sp³ / sp³d / sp³d²
+      </div>
+    </div>
+  </aside>
+
+</div>
+
+<script>
+(function () {
+  'use strict';
+
+  // ============================================================
+  // 数学基础
+  // ============================================================
+  const FACT = [1];
+  for (let i = 1; i <= 30; i++) FACT[i] = FACT[i - 1] * i;
+
+  function C(n, k) {
+    if (k < 0 || k > n) return 0;
+    return FACT[n] / (FACT[k] * FACT[n - k]);
+  }
+
+  function laguerre(k, alpha, x) {
+    let sum = 0;
+    for (let i = 0; i <= k; i++) {
+      sum += Math.pow(-1, i) * C(k + alpha, k - i) * Math.pow(x, i) / FACT[i];
+    }
+    return sum;
+  }
+
+  function assocLegendre(l, m, x) {
+    m = Math.abs(m);
+    let pmm = 1;
+    if (m > 0) {
+      const somx2 = Math.sqrt(Math.max(0, 1 - x * x));
+      let fact = 1;
+      for (let i = 1; i <= m; i++) {
+        pmm *= -fact * somx2;
+        fact += 2;
+      }
+    }
+    if (l === m) return pmm;
+    let pmmp1 = x * (2 * m + 1) * pmm;
+    if (l === m + 1) return pmmp1;
+    let pll = 0;
+    for (let ll = m + 2; ll <= l; ll++) {
+      pll = ((2 * ll - 1) * x * pmmp1 - (ll + m - 1) * pmm) / (ll - m);
+      pmm = pmmp1;
+      pmmp1 = pll;
+    }
+    return pll;
+  }
+
+  const radialNormCache = {};
+  function radialNorm(n, l) {
+    const key = n + '_' + l;
+    if (radialNormCache[key] === undefined) {
+      radialNormCache[key] = Math.sqrt(
+        Math.pow(2 / n, 3) * FACT[n - l - 1] / (2 * n * FACT[n + l])
+      );
+    }
+    return radialNormCache[key];
+  }
+
+  function Rnl(n, l, r) {
+    const rho = (2 * r) / n;
+    return radialNorm(n, l) *
+      Math.exp(-rho / 2) *
+      Math.pow(rho, l) *
+      laguerre(n - l - 1, 2 * l + 1, rho);
+  }
+
+  function realYlm(l, m, cosTheta, phi) {
+    const absM = Math.abs(m);
+    const P = assocLegendre(l, absM, cosTheta);
+    const norm = Math.sqrt(
+      ((2 * l + 1) / (4 * Math.PI)) *
+      FACT[l - absM] / FACT[l + absM]
+    );
+    if (m === 0) return norm * P;
+    if (m > 0) return Math.SQRT2 * norm * P * Math.cos(absM * phi);
+    return Math.SQRT2 * norm * P * Math.sin(absM * phi);
+  }
+
+  function orbitalLabel(n, l, m) {
+    const lNames = ['s', 'p', 'd', 'f', 'g', 'h'];
+    if (l === 0) return n + 's';
+    const subMap = {
+      1: { '0': 'p_z', '1': 'p_x', '-1': 'p_y' },
+      2: {
+        '0': 'd_z²', '1': 'd_xz', '-1': 'd_yz',
+        '2': 'd_x²-y²', '-2': 'd_xy'
+      },
+      3: {
+        '0': 'f_z³', '1': 'f_xz²', '-1': 'f_yz²',
+        '2': 'f_z(x²-y²)', '-2': 'f_xyz',
+        '3': 'f_x(x²-3y²)', '-3': 'f_y(3x²-y²)'
+      }
+    };
+    const name = (subMap[l] && subMap[l][String(m)]) || (lNames[l] || 'l=' + l) + (m !== 0 ? `_${m}` : '');
+    return n + name;
+  }
+
+  // ============================================================
+  // 杂化轨道
+  // ============================================================
+  function getHybridDefs(type) {
+    const s2 = Math.SQRT1_2;
+    const s3 = Math.sqrt(1 / 3);
+    const s6 = Math.sqrt(1 / 6);
+    const s23 = Math.sqrt(2 / 3);
+    const s12 = Math.sqrt(1 / 2);
+
+    if (type === 'sp') {
+      return {
+        label: 'sp 杂化',
+        orbs: [
+          { name: 'sp(1)', terms: [{ n: 2, l: 0, m: 0, c: s2 }, { n: 2, l: 1, m: 1, c: s2 }] },
+          { name: 'sp(2)', terms: [{ n: 2, l: 0, m: 0, c: s2 }, { n: 2, l: 1, m: 1, c: -s2 }] }
+        ]
+      };
+    }
+    if (type === 'sp2') {
+      return {
+        label: 'sp² 杂化',
+        orbs: [
+          { name: 'sp²(1)', terms: [{ n: 2, l: 0, m: 0, c: s3 }, { n: 2, l: 1, m: 1, c: s23 }] },
+          {
+            name: 'sp²(2)', terms: [
+              { n: 2, l: 0, m: 0, c: s3 },
+              { n: 2, l: 1, m: 1, c: -s6 },
+              { n: 2, l: 1, m: -1, c: s12 }
+            ]
+          },
+          {
+            name: 'sp²(3)', terms: [
+              { n: 2, l: 0, m: 0, c: s3 },
+              { n: 2, l: 1, m: 1, c: -s6 },
+              { n: 2, l: 1, m: -1, c: -s12 }
+            ]
+          }
+        ]
+      };
+    }
+    if (type === 'sp3') {
+      const c = 0.5;
+      return {
+        label: 'sp³ 杂化',
+        orbs: [
+          {
+            name: 'sp³(1)', terms: [
+              { n: 2, l: 0, m: 0, c }, { n: 2, l: 1, m: 1, c },
+              { n: 2, l: 1, m: -1, c }, { n: 2, l: 1, m: 0, c }
+            ]
+          },
+          {
+            name: 'sp³(2)', terms: [
+              { n: 2, l: 0, m: 0, c }, { n: 2, l: 1, m: 1, c },
+              { n: 2, l: 1, m: -1, c: -c }, { n: 2, l: 1, m: 0, c: -c }
+            ]
+          },
+          {
+            name: 'sp³(3)', terms: [
+              { n: 2, l: 0, m: 0, c }, { n: 2, l: 1, m: 1, c: -c },
+              { n: 2, l: 1, m: -1, c }, { n: 2, l: 1, m: 0, c: -c }
+            ]
+          },
+          {
+            name: 'sp³(4)', terms: [
+              { n: 2, l: 0, m: 0, c }, { n: 2, l: 1, m: 1, c: -c },
+              { n: 2, l: 1, m: -1, c: -c }, { n: 2, l: 1, m: 0, c }
+            ]
+          }
+        ]
+      };
+    }
+    if (type === 'sp3d') {
+      return {
+        label: 'sp³d 杂化 (三角双锥)',
+        orbs: [
+          {
+            name: 'sp³d(1)', terms: [
+              { n: 3, l: 0, m: 0, c: s3 },
+              { n: 3, l: 1, m: 0, c: s6 },
+              { n: 3, l: 2, m: 0, c: s12 }
+            ]
+          },
+          {
+            name: 'sp³d(2)', terms: [
+              { n: 3, l: 0, m: 0, c: s3 },
+              { n: 3, l: 1, m: 0, c: -s6 },
+              { n: 3, l: 2, m: 0, c: s12 }
+            ]
+          },
+          {
+            name: 'sp³d(3)', terms: [
+              { n: 3, l: 0, m: 0, c: s3 },
+              { n: 3, l: 1, m: 1, c: s23 }
+            ]
+          },
+          {
+            name: 'sp³d(4)', terms: [
+              { n: 3, l: 0, m: 0, c: s3 },
+              { n: 3, l: 1, m: 1, c: -s6 },
+              { n: 3, l: 1, m: -1, c: s12 }
+            ]
+          },
+          {
+            name: 'sp³d(5)', terms: [
+              { n: 3, l: 0, m: 0, c: s3 },
+              { n: 3, l: 1, m: 1, c: -s6 },
+              { n: 3, l: 1, m: -1, c: -s12 }
+            ]
+          }
+        ]
+      };
+    }
+
+    const a = s6, b = s12;
+    const dz = Math.sqrt(1 / 3);
+    const cross = 1 / (2 * Math.sqrt(3));
+    const half = 0.5;
+    return {
+      label: 'sp³d² 杂化 (八面体)',
+      orbs: [
+        { name: 'sp³d²(+z)', terms: [{ n: 3, l: 0, m: 0, c: a }, { n: 3, l: 1, m: 0, c: b }, { n: 3, l: 2, m: 0, c: dz }] },
+        { name: 'sp³d²(-z)', terms: [{ n: 3, l: 0, m: 0, c: a }, { n: 3, l: 1, m: 0, c: -b }, { n: 3, l: 2, m: 0, c: dz }] },
+        { name: 'sp³d²(+x)', terms: [{ n: 3, l: 0, m: 0, c: a }, { n: 3, l: 1, m: 1, c: b }, { n: 3, l: 2, m: 0, c: -cross }, { n: 3, l: 2, m: 2, c: half }] },
+        { name: 'sp³d²(-x)', terms: [{ n: 3, l: 0, m: 0, c: a }, { n: 3, l: 1, m: 1, c: -b }, { n: 3, l: 2, m: 0, c: -cross }, { n: 3, l: 2, m: 2, c: half }] },
+        { name: 'sp³d²(+y)', terms: [{ n: 3, l: 0, m: 0, c: a }, { n: 3, l: 1, m: -1, c: b }, { n: 3, l: 2, m: 0, c: -cross }, { n: 3, l: 2, m: 2, c: -half }] },
+        { name: 'sp³d²(-y)', terms: [{ n: 3, l: 0, m: 0, c: a }, { n: 3, l: 1, m: -1, c: -b }, { n: 3, l: 2, m: 0, c: -cross }, { n: 3, l: 2, m: 2, c: -half }] }
+      ]
+    };
+  }
+
+  function evalPsi(def, x, y, z) {
+    const r = Math.sqrt(x * x + y * y + z * z);
+    const ct = r > 1e-9 ? z / r : 1;
+    const phi = Math.atan2(y, x);
+    if (def.kind === 'atomic') {
+      return Rnl(def.n, def.l, r) * realYlm(def.l, def.m, ct, phi);
+    }
+    let sum = 0;
+    const terms = def.terms;
+    for (let i = 0; i < terms.length; i++) {
+      const t = terms[i];
+      sum += t.c * Rnl(t.n, t.l, r) * realYlm(t.l, t.m, ct, phi);
+    }
+    return sum;
+  }
+
+  function radialProb(def, r) {
+    if (def.kind === 'atomic') {
+      const R = Rnl(def.n, def.l, r);
+      return r * r * R * R;
+    }
+    let sum = 0;
+    for (let i = 0; i < def.terms.length; i++) {
+      const t = def.terms[i];
+      const R = Rnl(t.n, t.l, r);
+      sum += t.c * t.c * R * R;
+    }
+    return r * r * sum;
+  }
+
+  function findRadialMetrics(def) {
+    let maxN = 1;
+    if (def.kind === 'atomic') maxN = def.n;
+    else maxN = Math.max(...def.terms.map(t => t.n));
+
+    const maxScan = Math.max(20, 3.0 * maxN * maxN + 12);
+    const steps = 420;
+    const dr = maxScan / steps;
+    const vals = new Float64Array(steps + 1);
+    let total = 0;
+    let bestR = 0, bestV = -1;
+
+    for (let i = 0; i <= steps; i++) {
+      const r = i * dr;
+      const v = radialProb(def, r);
+      vals[i] = v;
+      total += v;
+      if (v > bestV) { bestV = v; bestR = r; }
+    }
+
+    let r98 = maxScan;
+    if (total > 0) {
+      let acc = 0;
+      for (let i = 0; i <= steps; i++) {
+        acc += vals[i];
+        if (acc >= 0.98 * total) {
+          r98 = i * dr;
+          break;
+        }
+      }
+    }
+
+    if (r98 < bestR * 1.35) r98 = bestR * 1.65;
+    return { rPeak: Math.max(0.5, bestR), r98: Math.max(4, r98) };
+  }
+
+  // ============================================================
+  // 采样
+  // ============================================================
+  function buildCDF(weights) {
+    const n = weights.length;
+    const cdf = new Float64Array(n);
+    let sum = 0;
+    for (let i = 0; i < n; i++) { sum += weights[i]; cdf[i] = sum; }
+    if (sum <= 0) {
+      for (let i = 0; i < n; i++) cdf[i] = i + 1;
+      sum = n;
+    }
+    for (let i = 0; i < n; i++) cdf[i] /= sum;
+    return cdf;
+  }
+
+  function sampleCDF(cdf, u) {
+    let lo = 0, hi = cdf.length - 1;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (cdf[mid] < u) lo = mid + 1;
+      else hi = mid;
+    }
+    return lo;
+  }
+
+  function buildRadialCDF(def, rMax, steps) {
+    steps = steps || 260;
+    const w = new Float64Array(steps);
+    const dr = rMax / (steps - 1);
+    for (let i = 0; i < steps; i++) {
+      const r = i * dr;
+      w[i] = radialProb(def, r);
+    }
+    return { cdf: buildCDF(w), rMax, steps, dr };
+  }
+
+  function hslToRgb(h, s, l) {
+    const q = l < 0.5 ? l * (1 + s) : l + s - l * s;
+    const p = 2 * l - q;
+    function hue2rgb(t) {
+      if (t < 0) t += 1;
+      if (t > 1) t -= 1;
+      if (t < 1 / 6) return p + (q - p) * 6 * t;
+      if (t < 1 / 2) return q;
+      if (t < 2 / 3) return p + (q - p) * (2 / 3 - t) * 6;
+      return p;
+    }
+    return [hue2rgb(h + 1 / 3), hue2rgb(h), hue2rgb(h - 1 / 3)];
+  }
+
+  function sampleAtomicPointsFast(n, l, m, count, rMaxOverride) {
+    const rMax = rMaxOverride || Math.max(12, 3.4 * n * n + 6);
+    const def = { kind: 'atomic', n, l, m };
+    const radTable = buildRadialCDF(def, rMax, 260);
+
+    const T_STEPS = 140;
+    const thetaW = new Float64Array(T_STEPS);
+    const absM = Math.abs(m);
+    for (let i = 0; i < T_STEPS; i++) {
+      const ct = -1 + (2 * (i + 0.5)) / T_STEPS;
+      const p = assocLegendre(l, absM, ct);
+      thetaW[i] = p * p;
+    }
+    const thetaCDF = buildCDF(thetaW);
+
+    const positions = new Float32Array(count * 3);
+    const colors = new Float32Array(count * 3);
+
+    for (let i = 0; i < count; i++) {
+      const idxR = sampleCDF(radTable.cdf, Math.random());
+      const r = Math.min(rMax, Math.max(0, idxR * radTable.dr + (Math.random() - 0.5) * radTable.dr));
+
+      const idxT = sampleCDF(thetaCDF, Math.random());
+      let ct = -1 + (2 * idxT) / (T_STEPS - 1);
+      ct = Math.max(-1, Math.min(1, ct + (Math.random() - 0.5) * (2 / T_STEPS)));
+
+      let phi;
+      if (m === 0) {
+        phi = Math.random() * Math.PI * 2;
+      } else {
+        let ok = false;
+        phi = 0;
+        for (let k = 0; k < 40; k++) {
+          const candidate = Math.random() * Math.PI * 2;
+          const val = absM * candidate;
+          const f = m > 0 ? Math.cos(val) : Math.sin(val);
+          if (Math.random() < f * f) { phi = candidate; ok = true; break; }
+        }
+        if (!ok) phi = Math.random() * Math.PI * 2;
+      }
+
+      const st = Math.sqrt(Math.max(0, 1 - ct * ct));
+      positions[i * 3] = r * st * Math.cos(phi);
+      positions[i * 3 + 1] = r * st * Math.sin(phi);
+      positions[i * 3 + 2] = r * ct;
+
+      const t = Math.min(1, r / rMax);
+      const rgb = hslToRgb(0.82 - 0.38 * t, 0.94, 0.64);
+      colors[i * 3] = rgb[0];
+      colors[i * 3 + 1] = rgb[1];
+      colors[i * 3 + 2] = rgb[2];
+    }
+
+    return { positions, colors, count, rCap: rMax };
+  }
+
+  function sampleHybridPointsFast(terms, count, rMaxOverride) {
+    const maxN = Math.max(...terms.map(t => t.n));
+    const rMax = rMaxOverride || Math.max(14, 2.8 * maxN * maxN + 6);
+    const def = { kind: 'hybridSingle', terms };
+    const radTable = buildRadialCDF(def, rMax, 260);
+
+    const buckets = 36;
+    const maxBucket = new Float64Array(buckets);
+    for (let b = 0; b < buckets; b++) {
+      const r = ((b + 0.5) / buckets) * rMax;
+      let m2 = 0;
+      for (let s = 0; s < 90; s++) {
+        const ct = -1 + (2 * (s + 0.5)) / 90;
+        const st = Math.sqrt(Math.max(0, 1 - ct * ct));
+        const phi = s * 2.399963229728653;
+        const x = r * st * Math.cos(phi);
+        const y = r * st * Math.sin(phi);
+        const z = r * ct;
+        const psi = evalPsi(def, x, y, z);
+        const v = psi * psi;
+        if (v > m2) m2 = v;
+      }
+      maxBucket[b] = Math.max(m2 * 1.5, 1e-12);
+    }
+
+    const positions = new Float32Array(count * 3);
+    const colors = new Float32Array(count * 3);
+
+    for (let i = 0; i < count; i++) {
+      const idxR = sampleCDF(radTable.cdf, Math.random());
+      const r = Math.min(rMax, Math.max(0, idxR * radTable.dr + (Math.random() - 0.5) * radTable.dr));
+      const bIdx = Math.min(buckets - 1, Math.floor((r / rMax) * buckets));
+      const m2 = maxBucket[bIdx];
+
+      let x = 0, y = 0, z = 0, got = false;
+      for (let attempt = 0; attempt < 90; attempt++) {
+        const ct = 2 * Math.random() - 1;
+        const phi = Math.random() * Math.PI * 2;
+        const st = Math.sqrt(Math.max(0, 1 - ct * ct));
+        x = r * st * Math.cos(phi);
+        y = r * st * Math.sin(phi);
+        z = r * ct;
+        const psi = evalPsi(def, x, y, z);
+        const v = psi * psi;
+        if (Math.random() * m2 < v) { got = true; break; }
+      }
+      if (!got) {
+        const ct = 2 * Math.random() - 1;
+        const phi = Math.random() * Math.PI * 2;
+        const st = Math.sqrt(Math.max(0, 1 - ct * ct));
+        x = r * st * Math.cos(phi);
+        y = r * st * Math.sin(phi);
+        z = r * ct;
+      }
+
+      positions[i * 3] = x;
+      positions[i * 3 + 1] = y;
+      positions[i * 3 + 2] = z;
+
+      const t = Math.min(1, r / rMax);
+      const rgb = hslToRgb(0.82 - 0.38 * t, 0.94, 0.64);
+      colors[i * 3] = rgb[0];
+      colors[i * 3 + 1] = rgb[1];
+      colors[i * 3 + 2] = rgb[2];
+    }
+
+    return { positions, colors, count, rCap: rMax };
+  }
+
+  // ============================================================
+  // 95% 等值面
+  // ============================================================
+  const TETRA_TABLE = [
+    [0, 5, 1, 6], [0, 1, 2, 6], [0, 2, 3, 6],
+    [0, 3, 7, 6], [0, 7, 4, 6], [0, 4, 5, 6]
+  ];
+  const CUBE_OFFSETS = [
+    [0, 0, 0], [1, 0, 0], [1, 1, 0], [0, 1, 0],
+    [0, 0, 1], [1, 0, 1], [1, 1, 1], [0, 1, 1]
+  ];
+
+  function buildIsoSurfaceFast(def, rBox, gridN, colorRGB) {
+    const N = gridN;
+    const vals = new Float32Array(N * N * N);
+    const step = (2 * rBox) / (N - 1);
+
+    let maxVal = 0;
+    for (let iz = 0; iz < N; iz++) {
+      const z = -rBox + iz * step;
+      for (let iy = 0; iy < N; iy++) {
+        const y = -rBox + iy * step;
+        for (let ix = 0; ix < N; ix++) {
+          const x = -rBox + ix * step;
+          const psi = evalPsi(def, x, y, z);
+          const v = psi * psi;
+          vals[ix + N * (iy + N * iz)] = v;
+          if (v > maxVal) maxVal = v;
+        }
+      }
+    }
+    if (!(maxVal > 1e-18)) return null;
+
+    const sampleList = [];
+    const stride = vals.length > 60000 ? 2 : 1;
+    for (let i = 0; i < vals.length; i += stride) sampleList.push(vals[i]);
+    sampleList.sort((a, b) => b - a);
+    let total = 0;
+    for (let i = 0; i < sampleList.length; i++) total += sampleList[i];
+    if (!(total > 0)) return null;
+
+    let acc = 0, thr = 0;
+    const target = 0.95 * total;
+    for (let i = 0; i < sampleList.length; i++) {
+      acc += sampleList[i];
+      if (acc >= target) { thr = sampleList[i]; break; }
+    }
+    if (!(thr > 0)) thr = maxVal * 0.005;
+
+    const gxArr = new Float32Array(N * N * N);
+    const gyArr = new Float32Array(N * N * N);
+    const gzArr = new Float32Array(N * N * N);
+
+    for (let iz = 0; iz < N; iz++) {
+      const zm = iz > 0 ? iz - 1 : iz;
+      const zp = iz < N - 1 ? iz + 1 : iz;
+      for (let iy = 0; iy < N; iy++) {
+        const ym = iy > 0 ? iy - 1 : iy;
+        const yp = iy < N - 1 ? iy + 1 : iy;
+        for (let ix = 0; ix < N; ix++) {
+          const xm = ix > 0 ? ix - 1 : ix;
+          const xp = ix < N - 1 ? ix + 1 : ix;
+          const idx = ix + N * (iy + N * iz);
+          gxArr[idx] = vals[xp + N * (iy + N * iz)] - vals[xm + N * (iy + N * iz)];
+          gyArr[idx] = vals[ix + N * (yp + N * iz)] - vals[ix + N * (ym + N * iz)];
+          gzArr[idx] = vals[ix + N * (iy + N * zp)] - vals[ix + N * (iy + N * zm)];
+        }
+      }
+    }
+
+    const outPos = [];
+    const outNorm = [];
+    const outCol = [];
+
+    const cVal = new Float32Array(8);
+    const cGx = new Float32Array(8);
+    const cGy = new Float32Array(8);
+    const cGz = new Float32Array(8);
+    const cX = new Float32Array(8);
+    const cY = new Float32Array(8);
+    const cZ = new Float32Array(8);
+
+    const pArrX = new Float32Array(4), pArrY = new Float32Array(4), pArrZ = new Float32Array(4);
+    const nArrX = new Float32Array(4), nArrY = new Float32Array(4), nArrZ = new Float32Array(4);
+
+    function pushVert(x, y, z, nx, ny, nz) {
+      const l = Math.hypot(nx, ny, nz) || 1;
+      outPos.push(x, y, z);
+      outNorm.push(nx / l, ny / l, nz / l);
+      outCol.push(colorRGB[0], colorRGB[1], colorRGB[2]);
+    }
+
+    for (let iz = 0; iz < N - 1; iz++) {
+      for (let iy = 0; iy < N - 1; iy++) {
+        for (let ix = 0; ix < N - 1; ix++) {
+          let inMask = 0;
+          for (let k = 0; k < 8; k++) {
+            const off = CUBE_OFFSETS[k];
+            const gx = ix + off[0], gy = iy + off[1], gz = iz + off[2];
+            const idx = gx + N * (gy + N * gz);
+            const v = vals[idx];
+            cVal[k] = v;
+            cGx[k] = gxArr[idx];
+            cGy[k] = gyArr[idx];
+            cGz[k] = gzArr[idx];
+            cX[k] = -rBox + gx * step;
+            cY[k] = -rBox + gy * step;
+            cZ[k] = -rBox + gz * step;
+            if (v >= thr) inMask |= (1 << k);
+          }
+          if (inMask === 0 || inMask === 255) continue;
+
+          for (let tIdx = 0; tIdx < 6; tIdx++) {
+            const tet = TETRA_TABLE[tIdx];
+            const i0 = tet[0], i1 = tet[1], i2 = tet[2], i3 = tet[3];
+            const b0 = cVal[i0] >= thr, b1 = cVal[i1] >= thr;
+            const b2 = cVal[i2] >= thr, b3 = cVal[i3] >= thr;
+            const cnt = (b0 ? 1 : 0) + (b1 ? 1 : 0) + (b2 ? 1 : 0) + (b3 ? 1 : 0);
+            if (cnt === 0 || cnt === 4) continue;
+
+            const tetra = [i0, i1, i2, i3];
+            const ins = [b0, b1, b2, b3];
+            const edges = [[0, 1], [0, 2], [0, 3], [1, 2], [1, 3], [2, 3]];
+            let pCount = 0;
+
+            for (let e = 0; e < 6; e++) {
+              const ea = edges[e][0], eb = edges[e][1];
+              if (ins[ea] !== ins[eb]) {
+                const ia = tetra[ea], ib = tetra[eb];
+                const va = cVal[ia], vb = cVal[ib];
+                const denom = vb - va;
+                const t = Math.abs(denom) > 1e-14 ? (thr - va) / denom : 0.5;
+                pArrX[pCount] = cX[ia] + t * (cX[ib] - cX[ia]);
+                pArrY[pCount] = cY[ia] + t * (cY[ib] - cY[ia]);
+                pArrZ[pCount] = cZ[ia] + t * (cZ[ib] - cZ[ia]);
+                nArrX[pCount] = -(cGx[ia] + t * (cGx[ib] - cGx[ia]));
+                nArrY[pCount] = -(cGy[ia] + t * (cGy[ib] - cGy[ia]));
+                nArrZ[pCount] = -(cGz[ia] + t * (cGz[ib] - cGz[ia]));
+                pCount++;
+              }
+            }
+
+            if (pCount === 3) {
+              pushVert(pArrX[0], pArrY[0], pArrZ[0], nArrX[0], nArrY[0], nArrZ[0]);
+              pushVert(pArrX[1], pArrY[1], pArrZ[1], nArrX[1], nArrY[1], nArrZ[1]);
+              pushVert(pArrX[2], pArrY[2], pArrZ[2], nArrX[2], nArrY[2], nArrZ[2]);
+            } else if (pCount === 4) {
+              pushVert(pArrX[0], pArrY[0], pArrZ[0], nArrX[0], nArrY[0], nArrZ[0]);
+              pushVert(pArrX[1], pArrY[1], pArrZ[1], nArrX[1], nArrY[1], nArrZ[1]);
+              pushVert(pArrX[2], pArrY[2], pArrZ[2], nArrX[2], nArrY[2], nArrZ[2]);
+
+              pushVert(pArrX[0], pArrY[0], pArrZ[0], nArrX[0], nArrY[0], nArrZ[0]);
+              pushVert(pArrX[2], pArrY[2], pArrZ[2], nArrX[2], nArrY[2], nArrZ[2]);
+              pushVert(pArrX[3], pArrY[3], pArrZ[3], nArrX[3], nArrY[3], nArrZ[3]);
+            }
+          }
+        }
+      }
+    }
+
+    if (outPos.length === 0) return null;
+
+    const positions = new Float32Array(outPos);
+    const normals = new Float32Array(outNorm);
+    const colors = new Float32Array(outCol);
+
+    const linesArr = [];
+    for (let i = 0; i < positions.length; i += 9) {
+      const ax = positions[i], ay = positions[i + 1], az = positions[i + 2];
+      const bx = positions[i + 3], by = positions[i + 4], bz = positions[i + 5];
+      const cx = positions[i + 6], cy = positions[i + 7], cz = positions[i + 8];
+      linesArr.push(
+        ax, ay, az, bx, by, bz,
+        bx, by, bz, cx, cy, cz,
+        cx, cy, cz, ax, ay, az
+      );
+    }
+
+    return {
+      positions,
+      normals,
+      colors,
+      lines: new Float32Array(linesArr)
+    };
+  }
+
+  // ============================================================
+  // WebGL
+  // ============================================================
+  const stageEl = document.getElementById('stage');
+  const glCanvas = document.getElementById('glCanvas');
+  const overlayCanvas = document.getElementById('overlayCanvas');
+  const overlayCtx = overlayCanvas.getContext('2d');
+  const standbyOverlay = document.getElementById('standbyOverlay');
+  const standbyError = document.getElementById('standbyError');
+
+  const gl = glCanvas.getContext('webgl', { antialias: true, alpha: false }) ||
+             glCanvas.getContext('experimental-webgl', { antialias: true, alpha: false });
+
+  if (!gl) {
+    stageEl.innerHTML = '<div style="padding:40px;color:#fca5a5;font-size:16px;">当前浏览器不支持 WebGL，请用 Edge 或 Chrome 打开。</div>';
+    return;
+  }
+
+  const VS_POINT = `
+    attribute vec3 aPos;
+    attribute vec3 aColor;
+    uniform mat4 uMVP;
+    uniform float uPointSize;
+    uniform float uDist;
+    varying vec3 vColor;
+    varying vec3 vPos;
+    void main() {
+      vColor = aColor;
+      vPos = aPos;
+      gl_Position = uMVP * vec4(aPos, 1.0);
+      gl_PointSize = clamp(uPointSize * (uDist / max(1.0, gl_Position.w)), 1.5, 40.0);
+    }
+  `;
+
+  const FS_POINT = `
+    precision mediump float;
+    varying vec3 vColor;
+    varying vec3 vPos;
+    uniform int uClipMode;
+    uniform float uClipFlip;
+    uniform float uAlpha;
+    void main() {
+      if (uClipMode == 1 && vPos.z * uClipFlip > 0.0) discard;
+      if (uClipMode == 2 && vPos.y * uClipFlip > 0.0) discard;
+      if (uClipMode == 3 && vPos.x * uClipFlip > 0.0) discard;
+      vec2 d = gl_PointCoord - vec2(0.5);
+      float r2 = dot(d, d);
+      if (r2 > 0.25) discard;
+      float a = smoothstep(0.25, 0.02, r2) * uAlpha;
+      gl_FragColor = vec4(vColor, a);
+    }
+  `;
+
+  const VS_MESH = `
+    attribute vec3 aPos;
+    attribute vec3 aNormal;
+    attribute vec3 aColor;
+    uniform mat4 uMVP;
+    varying vec3 vNormal;
+    varying vec3 vPos;
+    varying vec3 vColor;
+    void main() {
+      vPos = aPos;
+      vNormal = aNormal;
+      vColor = aColor;
+      gl_Position = uMVP * vec4(aPos, 1.0);
+    }
+  `;
+
+  const FS_MESH = `
+    precision mediump float;
+    varying vec3 vNormal;
+    varying vec3 vPos;
+    varying vec3 vColor;
+    uniform float uAlpha;
+    uniform int uClipMode;
+    uniform float uClipFlip;
+    void main() {
+      if (uClipMode == 1 && vPos.z * uClipFlip > 0.0) discard;
+      if (uClipMode == 2 && vPos.y * uClipFlip > 0.0) discard;
+      if (uClipMode == 3 && vPos.x * uClipFlip > 0.0) discard;
+      vec3 n = normalize(vNormal);
+      vec3 l1 = normalize(vec3(0.6, 0.8, 1.0));
+      vec3 l2 = normalize(vec3(-0.7, -0.3, -0.5));
+      float diff = 0.35 + 0.50 * abs(dot(n, l1)) + 0.25 * abs(dot(n, l2));
+      gl_FragColor = vec4(vColor * diff, uAlpha);
+    }
+  `;
+
+  const VS_LINE = `
+    attribute vec3 aPos;
+    attribute vec3 aColor;
+    uniform mat4 uMVP;
+    varying vec3 vColor;
+    varying vec3 vPos;
+    void main() {
+      vColor = aColor;
+      vPos = aPos;
+      gl_Position = uMVP * vec4(aPos, 1.0);
+    }
+  `;
+
+  const FS_LINE = `
+    precision mediump float;
+    varying vec3 vColor;
+    varying vec3 vPos;
+    uniform float uAlpha;
+    uniform int uClipMode;
+    uniform float uClipFlip;
+    void main() {
+      if (uClipMode == 1 && vPos.z * uClipFlip > 0.0) discard;
+      if (uClipMode == 2 && vPos.y * uClipFlip > 0.0) discard;
+      if (uClipMode == 3 && vPos.x * uClipFlip > 0.0) discard;
+      gl_FragColor = vec4(vColor, uAlpha);
+    }
+  `;
+
+  function compileShader(type, src) {
+    const s = gl.createShader(type);
+    gl.shaderSource(s, src);
+    gl.compileShader(s);
+    if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) {
+      console.error(gl.getShaderInfoLog(s));
+    }
+    return s;
+  }
+
+  function createProgram(vsSrc, fsSrc) {
+    const p = gl.createProgram();
+    gl.attachShader(p, compileShader(gl.VERTEX_SHADER, vsSrc));
+    gl.attachShader(p, compileShader(gl.FRAGMENT_SHADER, fsSrc));
+    gl.linkProgram(p);
+    return p;
+  }
+
+  const progPoint = createProgram(VS_POINT, FS_POINT);
+  const progMesh = createProgram(VS_MESH, FS_MESH);
+  const progLine = createProgram(VS_LINE, FS_LINE);
+
+  const loc = {
+    point: {
+      aPos: gl.getAttribLocation(progPoint, 'aPos'),
+      aColor: gl.getAttribLocation(progPoint, 'aColor'),
+      uMVP: gl.getUniformLocation(progPoint, 'uMVP'),
+      uPointSize: gl.getUniformLocation(progPoint, 'uPointSize'),
+      uDist: gl.getUniformLocation(progPoint, 'uDist'),
+      uClipMode: gl.getUniformLocation(progPoint, 'uClipMode'),
+      uClipFlip: gl.getUniformLocation(progPoint, 'uClipFlip'),
+      uAlpha: gl.getUniformLocation(progPoint, 'uAlpha')
+    },
+    mesh: {
+      aPos: gl.getAttribLocation(progMesh, 'aPos'),
+      aNormal: gl.getAttribLocation(progMesh, 'aNormal'),
+      aColor: gl.getAttribLocation(progMesh, 'aColor'),
+      uMVP: gl.getUniformLocation(progMesh, 'uMVP'),
+      uAlpha: gl.getUniformLocation(progMesh, 'uAlpha'),
+      uClipMode: gl.getUniformLocation(progMesh, 'uClipMode'),
+      uClipFlip: gl.getUniformLocation(progMesh, 'uClipFlip')
+    },
+    line: {
+      aPos: gl.getAttribLocation(progLine, 'aPos'),
+      aColor: gl.getAttribLocation(progLine, 'aColor'),
+      uMVP: gl.getUniformLocation(progLine, 'uMVP'),
+      uAlpha: gl.getUniformLocation(progLine, 'uAlpha'),
+      uClipMode: gl.getUniformLocation(progLine, 'uClipMode'),
+      uClipFlip: gl.getUniformLocation(progLine, 'uClipFlip')
+    }
+  };
+
+  function mat4Perspective(fovy, aspect, near, far) {
+    const f = 1.0 / Math.tan(fovy / 2);
+    const nf = 1 / (near - far);
+    return new Float32Array([
+      f / aspect, 0, 0, 0,
+      0, f, 0, 0,
+      0, 0, (far + near) * nf, -1,
+      0, 0, 2 * far * near * nf, 0
+    ]);
+  }
+
+  function mat4LookAt(eye, center, up) {
+    let zx = eye[0] - center[0], zy = eye[1] - center[1], zz = eye[2] - center[2];
+    let zl = Math.hypot(zx, zy, zz) || 1;
+    zx /= zl; zy /= zl; zz /= zl;
+
+    let xx = up[1] * zz - up[2] * zy;
+    let xy = up[2] * zx - up[0] * zz;
+    let xz = up[0] * zy - up[1] * zx;
+    let xl = Math.hypot(xx, xy, xz) || 1;
+    xx /= xl; xy /= xl; xz /= xl;
+
+    const yx = zy * xz - zz * xy;
+    const yy = zz * xx - zx * xz;
+    const yz = zx * xy - zy * xx;
+
+    return new Float32Array([
+      xx, yx, zx, 0,
+      xy, yy, zy, 0,
+      xz, yz, zz, 0,
+      -(xx * eye[0] + xy * eye[1] + xz * eye[2]),
+      -(yx * eye[0] + yy * eye[1] + yz * eye[2]),
+      -(zx * eye[0] + zy * eye[1] + zz * eye[2]),
+      1
+    ]);
+  }
+
+  function mat4Mul(a, b) {
+    const out = new Float32Array(16);
+    for (let col = 0; col < 4; col++) {
+      for (let row = 0; row < 4; row++) {
+        let sum = 0;
+        for (let k = 0; k < 4; k++) {
+          sum += a[k * 4 + row] * b[col * 4 + k];
+        }
+        out[col * 4 + row] = sum;
+      }
+    }
+    return out;
+  }
+
+  // ---------- 状态 ----------
+  const state = {
+    hasGenerated: false,
+    theta: 0.85,
+    phi: 1.05,
+    dist: 40,
+    target: [0, 0, 0],
+    zoom: 1.0,
+    autoRotate: false,
+    speed: 120,
+    clipMode: 0,
+    clipFlip: 1,
+    rBox: 16,
+    paused: false,
+    dpr: 1,
+    tokenIso: 0,
+    dynamicPoints: true,
+    resampleIntervalMs: 800,
+    lastResampleTime: 0
+  };
+
+  const buffers = {
+    pointsPos: gl.createBuffer(),
+    pointsCol: gl.createBuffer(),
+    pointsCount: 0,
+    isoPos: gl.createBuffer(),
+    isoNorm: gl.createBuffer(),
+    isoCol: gl.createBuffer(),
+    isoCount: 0,
+    isoLinePos: gl.createBuffer(),
+    isoLineCount: 0,
+    nucleusPos: gl.createBuffer(),
+    nucleusCol: gl.createBuffer(),
+    nucleusCount: 0
+  };
+
+  let isoData = null;
+  let currentDef = null;
+  let axisVisualData = null;
+  let currentResamplePlan = null;
+
+  // ============================================================
+  // 待机占位 & 坐标轴
+  // ============================================================
+  function drawRadialPlaceholder() {
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const cssW = radialCanvas.clientWidth || 260;
+    const cssH = radialCanvas.clientHeight || 160;
+    radialCanvas.width = Math.round(cssW * dpr);
+    radialCanvas.height = Math.round(cssH * dpr);
+    radialCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    radialCtx.clearRect(0, 0, cssW, cssH);
+
+    radialCtx.strokeStyle = 'rgba(140,170,230,0.12)';
+    radialCtx.lineWidth = 1;
+    for (let i = 0; i <= 4; i++) {
+      const y = 12 + ((cssH - 36) * i) / 4;
+      radialCtx.beginPath();
+      radialCtx.moveTo(36, y);
+      radialCtx.lineTo(cssW - 10, y);
+      radialCtx.stroke();
+    }
+
+    radialCtx.setLineDash([5, 5]);
+    radialCtx.strokeStyle = 'rgba(120,160,230,0.35)';
+    radialCtx.beginPath();
+    radialCtx.moveTo(36, cssH - 24);
+    radialCtx.lineTo(cssW - 10, cssH - 24);
+    radialCtx.stroke();
+    radialCtx.setLineDash([]);
+
+    radialCtx.fillStyle = '#6f86ad';
+    radialCtx.font = '12px sans-serif';
+    radialCtx.textAlign = 'center';
+    radialCtx.fillText('待机中 · 输入参数后显示径向概率分布', cssW / 2, cssH / 2 - 2);
+  }
+
+  function computeAxisVisual(rBox) {
+    const rawStep = rBox / 4.5;
+    const mag = Math.pow(10, Math.floor(Math.log10(rawStep)));
+    const cands = [1, 2, 5, 10].map(v => v * mag);
+    let step = cands[0];
+    for (const c of cands) {
+      if (Math.abs(c - rawStep) < Math.abs(step - rawStep)) step = c;
+    }
+    if (step < 0.5) step = 0.5;
+
+    const tickLen = rBox * 0.03;
+    const axes = [
+      { p0: [-rBox, 0, 0], p1: [rBox, 0, 0], color: '#ff6b8a', label: 'X (a₀)', lp: [rBox * 1.08, 0, 0] },
+      { p0: [0, -rBox, 0], p1: [0, rBox, 0], color: '#4ade80', label: 'Y (a₀)', lp: [0, rBox * 1.08, 0] },
+      { p0: [0, 0, -rBox], p1: [0, 0, rBox], color: '#60a5fa', label: 'Z (a₀)', lp: [0, 0, rBox * 1.08] }
+    ];
+
+    const ticks = [];
+    for (let v = -Math.floor(rBox / step) * step; v <= rBox + 1e-6; v += step) {
+      if (Math.abs(v) < 1e-6) continue;
+      const txt = String(Math.round(v * 10) / 10);
+      ticks.push({ a: [v, -tickLen, 0], b: [v, tickLen, 0], text: txt, tp: [v, -tickLen * 3.0, 0] });
+      ticks.push({ a: [-tickLen, v, 0], b: [tickLen, v, 0], text: txt, tp: [-tickLen * 3.0, v, 0] });
+      ticks.push({ a: [-tickLen, 0, v], b: [tickLen, 0, v], text: txt, tp: [0, -tickLen * 3.0, v] });
+    }
+
+    axisVisualData = { axes, ticks };
+  }
+
+  function rebuildNucleusData() {
+    const pos = [0, 0, 0];
+    const col = [1.0, 0.96, 0.55];
+    gl.bindBuffer(gl.ARRAY_BUFFER, buffers.nucleusPos);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(pos), gl.STATIC_DRAW);
+    gl.bindBuffer(gl.ARRAY_BUFFER, buffers.nucleusCol);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(col), gl.STATIC_DRAW);
+    buffers.nucleusCount = 1;
+  }
+
+  // ============================================================
+  // 径向概率图
+  // ============================================================
+  const radialCanvas = document.getElementById('radialCanvas');
+  const radialCtx = radialCanvas.getContext('2d');
+
+  function drawRadialChart(def, rPeak) {
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const cssW = radialCanvas.clientWidth || 260;
+    const cssH = radialCanvas.clientHeight || 160;
+    radialCanvas.width = Math.round(cssW * dpr);
+    radialCanvas.height = Math.round(cssH * dpr);
+    radialCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    radialCtx.clearRect(0, 0, cssW, cssH);
+
+    const padL = 36, padR = 10, padT = 12, padB = 24;
+    const plotW = cssW - padL - padR;
+    const plotH = cssH - padT - padB;
+    const rMaxChart = Math.max(12, rPeak * 2.0 + 4);
+
+    const N = 200;
+    const vals = new Float64Array(N);
+    let maxVal = 0;
+    for (let i = 0; i < N; i++) {
+      const r = (i / (N - 1)) * rMaxChart;
+      const v = radialProb(def, r);
+      vals[i] = v;
+      if (v > maxVal) maxVal = v;
+    }
+    if (!isFinite(maxVal) || maxVal <= 0) maxVal = 1;
+
+    radialCtx.strokeStyle = 'rgba(140,170,230,0.12)';
+    radialCtx.lineWidth = 1;
+    for (let i = 0; i <= 4; i++) {
+      const y = padT + (plotH * i) / 4;
+      radialCtx.beginPath();
+      radialCtx.moveTo(padL, y);
+      radialCtx.lineTo(cssW - padR, y);
+      radialCtx.stroke();
+    }
+
+    radialCtx.strokeStyle = 'rgba(180,205,255,0.45)';
+    radialCtx.beginPath();
+    radialCtx.moveTo(padL, padT);
+    radialCtx.lineTo(padL, cssH - padB);
+    radialCtx.lineTo(cssW - padR, cssH - padB);
+    radialCtx.stroke();
+
+    const toX = r => padL + (r / rMaxChart) * plotW;
+    const toY = v => padT + plotH * (1 - v / (maxVal * 1.1));
+
+    radialCtx.beginPath();
+    radialCtx.moveTo(toX(0), toY(0));
+    for (let i = 0; i < N; i++) {
+      const r = (i / (N - 1)) * rMaxChart;
+      radialCtx.lineTo(toX(r), toY(vals[i]));
+    }
+    radialCtx.lineTo(toX(rMaxChart), toY(0));
+    radialCtx.closePath();
+    const grad = radialCtx.createLinearGradient(0, padT, 0, cssH - padB);
+    grad.addColorStop(0, 'rgba(52, 211, 153, 0.50)');
+    grad.addColorStop(1, 'rgba(14, 165, 233, 0.06)');
+    radialCtx.fillStyle = grad;
+    radialCtx.fill();
+
+    radialCtx.beginPath();
+    for (let i = 0; i < N; i++) {
+      const r = (i / (N - 1)) * rMaxChart;
+      if (i === 0) radialCtx.moveTo(toX(r), toY(vals[i]));
+      else radialCtx.lineTo(toX(r), toY(vals[i]));
+    }
+    radialCtx.strokeStyle = '#2dd4bf';
+    radialCtx.lineWidth = 2;
+    radialCtx.stroke();
+
+    const xPeak = toX(rPeak);
+    radialCtx.setLineDash([4, 4]);
+    radialCtx.strokeStyle = '#fbbf24';
+    radialCtx.beginPath();
+    radialCtx.moveTo(xPeak, padT);
+    radialCtx.lineTo(xPeak, cssH - padB);
+    radialCtx.stroke();
+    radialCtx.setLineDash([]);
+
+    radialCtx.fillStyle = '#fde68a';
+    radialCtx.font = '11px sans-serif';
+    radialCtx.fillText(`r_max = ${rPeak.toFixed(1)} a₀`, Math.min(xPeak + 4, cssW - 86), padT + 12);
+
+    radialCtx.fillStyle = '#8ea4cc';
+    radialCtx.font = '10.5px sans-serif';
+    radialCtx.fillText('距离 r (a₀)', padL + plotW / 2 - 24, cssH - 5);
+    radialCtx.save();
+    radialCtx.translate(11, padT + plotH / 2 + 18);
+    radialCtx.rotate(-Math.PI / 2);
+    radialCtx.fillText('P(r)', 0, 0);
+    radialCtx.restore();
+
+    radialCtx.fillStyle = '#9bb6e8';
+    radialCtx.font = '10px sans-serif';
+    for (let i = 0; i <= 4; i++) {
+      const rv = (rMaxChart * i) / 4;
+      const xx = padL + (plotW * i) / 4;
+      radialCtx.fillText(rv.toFixed(0), xx - 5, cssH - padB + 13);
+    }
+  }
+
+  // ============================================================
+  // 异步等值面
+  // ============================================================
+  function scheduleIsoUpdate(defsToBuild, rBox) {
+    const token = ++state.tokenIso;
+    isoData = null;
+    buffers.isoCount = 0;
+    buffers.isoLineCount = 0;
+
+    const needIso = document.getElementById('chkIso').checked;
+    const needContour = document.getElementById('chkContour').checked;
+    if (!needIso && !needContour) return;
+
+    setTimeout(() => {
+      if (token !== state.tokenIso) return;
+
+      let gridN;
+      if (defsToBuild.length > 1) {
+        gridN = Math.min(22, Math.max(16, Math.round(rBox * 0.5)));
+      } else {
+        gridN = Math.min(40, Math.max(26, Math.round(rBox * 0.65)));
+      }
+
+      const results = [];
+      for (let i = 0; i < defsToBuild.length; i++) {
+        if (token !== state.tokenIso) return;
+        const item = defsToBuild[i];
+        const geo = buildIsoSurfaceFast(item.def, rBox, gridN, item.color || [0.16, 0.82, 0.78]);
+        if (geo) results.push(geo);
+      }
+
+      if (token !== state.tokenIso || results.length === 0) return;
+      isoData = results;
+
+      let totalPos = 0, totalLines = 0;
+      results.forEach(r => {
+        totalPos += r.positions.length;
+        totalLines += r.lines.length;
+      });
+
+      const allPos = new Float32Array(totalPos);
+      const allNorm = new Float32Array(totalPos);
+      const allCol = new Float32Array(totalPos);
+      const allLines = new Float32Array(totalLines);
+
+      let pOff = 0, lOff = 0;
+      results.forEach(r => {
+        allPos.set(r.positions, pOff);
+        allNorm.set(r.normals, pOff);
+        allCol.set(r.colors, pOff);
+        allLines.set(r.lines, lOff);
+        pOff += r.positions.length;
+        lOff += r.lines.length;
+      });
+
+      gl.bindBuffer(gl.ARRAY_BUFFER, buffers.isoPos);
+      gl.bufferData(gl.ARRAY_BUFFER, allPos, gl.STATIC_DRAW);
+      gl.bindBuffer(gl.ARRAY_BUFFER, buffers.isoNorm);
+      gl.bufferData(gl.ARRAY_BUFFER, allNorm, gl.STATIC_DRAW);
+      gl.bindBuffer(gl.ARRAY_BUFFER, buffers.isoCol);
+      gl.bufferData(gl.ARRAY_BUFFER, allCol, gl.STATIC_DRAW);
+      buffers.isoCount = totalPos / 3;
+
+      gl.bindBuffer(gl.ARRAY_BUFFER, buffers.isoLinePos);
+      gl.bufferData(gl.ARRAY_BUFFER, allLines, gl.STATIC_DRAW);
+      buffers.isoLineCount = totalLines / 3;
+    }, 30);
+  }
+
+  // ============================================================
+  // 生成与动态刷新
+  // ============================================================
+  function createPointsFromSample(sample) {
+    gl.bindBuffer(gl.ARRAY_BUFFER, buffers.pointsPos);
+    gl.bufferData(gl.ARRAY_BUFFER, sample.positions, gl.DYNAMIC_DRAW);
+    gl.bindBuffer(gl.ARRAY_BUFFER, buffers.pointsCol);
+    gl.bufferData(gl.ARRAY_BUFFER, sample.colors, gl.DYNAMIC_DRAW);
+    buffers.pointsCount = sample.count;
+  }
+
+  function resampleCurrentPoints() {
+    if (!currentResamplePlan || state.paused || !state.hasGenerated) return;
+    const plan = currentResamplePlan;
+
+    if (plan.type === 'atomic') {
+      const sample = sampleAtomicPointsFast(
+        plan.n, plan.l, plan.m, plan.count, plan.sampleMaxR
+      );
+      createPointsFromSample(sample);
+
+    } else if (plan.type === 'hybridSingle') {
+      const sample = sampleHybridPointsFast(
+        plan.terms, plan.count, plan.sampleMaxR
+      );
+      createPointsFromSample(sample);
+
+    } else if (plan.type === 'hybridMulti') {
+      const allPos = [];
+      const allCol = [];
+      let totalGot = 0;
+
+      plan.orbsPlan.forEach(item => {
+        const sample = sampleHybridPointsFast(
+          item.terms, plan.perCount, item.sampleMaxR
+        );
+        const pal = item.pal;
+        for (let i = 0; i < sample.count; i++) {
+          const x = sample.positions[i * 3];
+          const y = sample.positions[i * 3 + 1];
+          const z = sample.positions[i * 3 + 2];
+          allPos.push(x, y, z);
+
+          const r = Math.hypot(x, y, z);
+          const shade = 0.75 + 0.35 * (1 - Math.min(1, r / item.sampleMaxR));
+          allCol.push(
+            Math.min(1, pal[0] * shade),
+            Math.min(1, pal[1] * shade),
+            Math.min(1, pal[2] * shade)
+          );
+        }
+        totalGot += sample.count;
+      });
+
+      createPointsFromSample({
+        positions: new Float32Array(allPos),
+        colors: new Float32Array(allCol),
+        count: totalGot,
+        rCap: plan.maxR98
+      });
+    }
+  }
+
+  function showError(msg) {
+    standbyError.textContent = msg || '';
+  }
+
+  function validateAndGenerate() {
+    showError('');
+    const modeAtomic = document.getElementById('modeAtomic').classList.contains('active');
+    const totalCount = Math.max(
+      1000,
+      Math.min(15000, parseInt(document.getElementById('inputCount').value, 10) || 8000)
+    );
+
+    if (modeAtomic) {
+      const rawN = document.getElementById('inputN').value.trim();
+      const rawL = document.getElementById('inputL').value.trim();
+      const rawM = document.getElementById('inputM').value.trim();
+
+      if (rawN === '' || rawL === '' || rawM === '') {
+        showError('请先完整填写主量子数 n、角量子数 l、磁量子数 m。');
+        return;
+      }
+
+      const n = Number(rawN);
+      const l = Number(rawL);
+      const m = Number(rawM);
+
+      if (!Number.isInteger(n) || !Number.isInteger(l) || !Number.isInteger(m)) {
+        showError('n、l、m 必须是整数。');
+        return;
+      }
+      if (n < 1 || n > 6) {
+        showError('主量子数 n 建议取 1 ~ 6。');
+        return;
+      }
+      if (l < 0 || l >= n) {
+        showError(`角量子数 l 需满足 0 ≤ l ≤ n-1（当前 n=${n}，l 应取 0~${n - 1}）。`);
+        return;
+      }
+      if (Math.abs(m) > l) {
+        showError(`磁量子数 m 需满足 |m| ≤ l（当前 l=${l}，m 应取 -${l}~${l}）。`);
+        return;
+      }
+
+      generateAtomic(n, l, m, totalCount);
+
+    } else {
+      const hType = document.getElementById('hybridType').value;
+      if (!hType) {
+        showError('请先选择杂化类型（sp / sp² / sp³ / sp³d / sp³d²）。');
+        return;
+      }
+
+      let pick = document.getElementById('hybridPick').value;
+      if (pick === '') pick = '-1';
+      generateHybrid(hType, parseInt(pick, 10), totalCount);
+    }
+  }
+
+  function generateAtomic(n, l, m, totalCount) {
+    const def = { kind: 'atomic', n, l, m };
+    currentDef = def;
+
+    const metrics = findRadialMetrics(def);
+    const rPeak = metrics.rPeak;
+    const sampleMaxR = metrics.r98 * 1.05;
+    const rBox = Math.max(metrics.r98 * 1.15, 4.5);
+
+    const sample = sampleAtomicPointsFast(n, l, m, totalCount, sampleMaxR);
+    createPointsFromSample(sample);
+
+    currentResamplePlan = {
+      type: 'atomic',
+      n, l, m,
+      count: totalCount,
+      sampleMaxR
+    };
+
+    const name = orbitalLabel(n, l, m);
+    document.getElementById('orbitalName').textContent = name;
+    document.getElementById('topHud').textContent = `电子云图 · ${name}`;
+    document.getElementById('chartHeader').textContent = `${name} 径向概率分布`;
+    document.getElementById('rmaxInfo').textContent = `最概然半径 r_max = ${rPeak.toFixed(1)} a₀`;
+    document.getElementById('pointSummary').textContent = `${sample.count} 点`;
+
+    finalizeGenerated(rBox, rPeak, [{ def, color: [0.16, 0.85, 0.78] }]);
+  }
+
+  function generateHybrid(hType, pick, totalCount) {
+    const defs = getHybridDefs(hType);
+    const palettes = [
+      [0.22, 0.74, 0.97],
+      [0.96, 0.45, 0.71],
+      [0.29, 0.87, 0.50],
+      [0.98, 0.75, 0.14],
+      [0.65, 0.55, 0.98],
+      [0.98, 0.44, 0.52]
+    ];
+
+    const defsToBuild = [];
+
+    if (pick >= 0 && pick < defs.orbs.length) {
+      const orb = defs.orbs[pick];
+      const singleDef = { kind: 'hybridSingle', terms: orb.terms };
+      currentDef = singleDef;
+
+      const metrics = findRadialMetrics(singleDef);
+      const rPeak = metrics.rPeak;
+      const sampleMaxR = metrics.r98 * 1.05;
+      const rBox = Math.max(metrics.r98 * 1.15, 8);
+
+      const sample = sampleHybridPointsFast(orb.terms, totalCount, sampleMaxR);
+      createPointsFromSample(sample);
+
+      currentResamplePlan = {
+        type: 'hybridSingle',
+        terms: orb.terms,
+        count: totalCount,
+        sampleMaxR
+      };
+
+      defsToBuild.push({ def: singleDef, color: [0.16, 0.85, 0.78] });
+
+      const name = `${defs.label} · ${orb.name}`;
+      document.getElementById('orbitalName').textContent = name;
+      document.getElementById('topHud').textContent = `电子云图 · ${name}`;
+      document.getElementById('chartHeader').textContent = `${orb.name} 径向概率分布`;
+      document.getElementById('rmaxInfo').textContent = `最概然半径 r_max = ${rPeak.toFixed(1)} a₀`;
+      document.getElementById('pointSummary').textContent = `${sample.count} 点`;
+
+      finalizeGenerated(rBox, rPeak, defsToBuild);
+      return;
+    }
+
+    const perCount = Math.max(500, Math.floor(totalCount / defs.orbs.length));
+    let totalGot = 0;
+    let maxR98 = 10;
+    const allPos = [];
+    const allCol = [];
+    const orbsPlan = [];
+
+    defs.orbs.forEach((orb, idx) => {
+      const singleDef = { kind: 'hybridSingle', terms: orb.terms };
+      const metrics = findRadialMetrics(singleDef);
+      const sampleMaxR = metrics.r98 * 1.05;
+      if (sampleMaxR > maxR98) maxR98 = sampleMaxR;
+
+      const sample = sampleHybridPointsFast(orb.terms, perCount, sampleMaxR);
+      const pal = palettes[idx % palettes.length];
+      orbsPlan.push({ terms: orb.terms, pal, sampleMaxR });
+
+      for (let i = 0; i < sample.count; i++) {
+        const x = sample.positions[i * 3];
+        const y = sample.positions[i * 3 + 1];
+        const z = sample.positions[i * 3 + 2];
+        allPos.push(x, y, z);
+
+        const r = Math.hypot(x, y, z);
+        const shade = 0.75 + 0.35 * (1 - Math.min(1, r / sampleMaxR));
+        allCol.push(
+          Math.min(1, pal[0] * shade),
+          Math.min(1, pal[1] * shade),
+          Math.min(1, pal[2] * shade)
+        );
+      }
+      totalGot += sample.count;
+      defsToBuild.push({ def: singleDef, color: pal });
+    });
+
+    const rBox = Math.max(maxR98 * 1.18, 10);
+
+    const totalDef = { kind: 'hybridSingle', terms: defs.orbs[0].terms };
+    currentDef = totalDef;
+    const metrics0 = findRadialMetrics(totalDef);
+    const rPeak = metrics0.rPeak;
+
+    createPointsFromSample({
+      positions: new Float32Array(allPos),
+      colors: new Float32Array(allCol),
+      count: totalGot,
+      rCap: maxR98
+    });
+
+    currentResamplePlan = {
+      type: 'hybridMulti',
+      orbsPlan,
+      perCount,
+      maxR98
+    };
+
+    const name = `${defs.label} (全部 ${defs.orbs.length} 个)`;
+    document.getElementById('orbitalName').textContent = name;
+    document.getElementById('topHud').textContent = `电子云图 · ${name}`;
+    document.getElementById('chartHeader').textContent = `${defs.label} 径向概率分布`;
+    document.getElementById('rmaxInfo').textContent = `最概然半径 r_max = ${rPeak.toFixed(1)} a₀`;
+    document.getElementById('pointSummary').textContent = `${totalGot} 点`;
+
+    finalizeGenerated(rBox, rPeak, defsToBuild);
+  }
+
+  function finalizeGenerated(rBox, rPeak, defsToBuild) {
+    state.hasGenerated = true;
+    state.rBox = rBox;
+    state.dist = rBox * 2.45 / state.zoom;
+    state.lastResampleTime = performance.now();
+    state.paused = false;
+    document.getElementById('btnPause').textContent = '暂停刷新';
+
+    standbyOverlay.classList.add('hidden');
+    computeAxisVisual(rBox);
+    rebuildNucleusData();
+    drawRadialChart(currentDef, rPeak);
+    scheduleIsoUpdate(defsToBuild, rBox);
+  }
+
+  // ============================================================
+  // 交互
+  // ============================================================
+  let dragging = false, dragButton = 0;
+  let lastX = 0, lastY = 0;
+
+  function setZoom(z) {
+    state.zoom = Math.max(0.3, Math.min(4.0, z));
+    state.dist = state.rBox * 2.45 / state.zoom;
+    document.getElementById('sliderZoom').value = String(state.zoom);
+    document.getElementById('valZoom').textContent = state.zoom.toFixed(2) + '×';
+  }
+
+  glCanvas.addEventListener('mousedown', (e) => {
+    if (!state.hasGenerated) return;
+    dragging = true;
+    dragButton = e.button;
+    lastX = e.clientX;
+    lastY = e.clientY;
+  });
+
+  window.addEventListener('mouseup', () => { dragging = false; });
+
+  window.addEventListener('mousemove', (e) => {
+    if (!dragging || !state.hasGenerated) return;
+    const dx = e.clientX - lastX;
+    const dy = e.clientY - lastY;
+    lastX = e.clientX;
+    lastY = e.clientY;
+
+    if (dragButton === 0) {
+      state.theta -= dx * 0.008;
+      state.phi -= dy * 0.008;
+      state.phi = Math.max(0.08, Math.min(Math.PI - 0.08, state.phi));
+    } else if (dragButton === 2) {
+      const scale = state.dist * 0.0016;
+      const rx = Math.cos(state.theta), ry = 0, rz = -Math.sin(state.theta);
+      const ux = -Math.cos(state.phi) * Math.sin(state.theta);
+      const uy = Math.sin(state.phi);
+      const uz = -Math.cos(state.phi) * Math.cos(state.theta);
+      state.target[0] -= (rx * dx - ux * dy) * scale;
+      state.target[1] -= (ry * dx - uy * dy) * scale;
+      state.target[2] -= (rz * dx - uz * dy) * scale;
+    }
+  });
+
+  glCanvas.addEventListener('contextmenu', e => e.preventDefault());
+
+  stageEl.addEventListener('wheel', (e) => {
+    if (!state.hasGenerated) return;
+    e.preventDefault();
+    const factor = Math.exp(e.deltaY * 0.0015);
+    setZoom(state.zoom / factor);
+  }, { passive: false });
+
+  let touchDist = 0;
+  glCanvas.addEventListener('touchstart', (e) => {
+    if (!state.hasGenerated) return;
+    if (e.touches.length === 1) {
+      dragging = true;
+      dragButton = 0;
+      lastX = e.touches[0].clientX;
+      lastY = e.touches[0].clientY;
+    } else if (e.touches.length === 2) {
+      dragging = false;
+      touchDist = Math.hypot(
+        e.touches[0].clientX - e.touches[1].clientX,
+        e.touches[0].clientY - e.touches[1].clientY
+      );
+    }
+  }, { passive: true });
+
+  glCanvas.addEventListener('touchmove', (e) => {
+    if (!state.hasGenerated) return;
+    e.preventDefault();
+    if (e.touches.length === 1 && dragging) {
+      const dx = e.touches[0].clientX - lastX;
+      const dy = e.touches[0].clientY - lastY;
+      lastX = e.touches[0].clientX;
+      lastY = e.touches[0].clientY;
+      state.theta -= dx * 0.008;
+      state.phi -= dy * 0.008;
+      state.phi = Math.max(0.08, Math.min(Math.PI - 0.08, state.phi));
+    } else if (e.touches.length === 2) {
+      const d = Math.hypot(
+        e.touches[0].clientX - e.touches[1].clientX,
+        e.touches[0].clientY - e.touches[1].clientY
+      );
+      if (touchDist > 0) {
+        setZoom(state.zoom * (d / touchDist));
+      }
+      touchDist = d;
+    }
+  }, { passive: false });
+
+  glCanvas.addEventListener('touchend', () => {
+    dragging = false;
+    touchDist = 0;
+  });
+
+  // ============================================================
+  // 渲染
+  // ============================================================
+  let lastTime = performance.now();
+
+  function resize() {
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    state.dpr = dpr;
+    const w = stageEl.clientWidth;
+    const h = stageEl.clientHeight;
+    glCanvas.width = Math.round(w * dpr);
+    glCanvas.height = Math.round(h * dpr);
+    overlayCanvas.width = Math.round(w * dpr);
+    overlayCanvas.height = Math.round(h * dpr);
+    gl.viewport(0, 0, glCanvas.width, glCanvas.height);
+  }
+
+  function computeMVP(w, h) {
+    const eye = [
+      state.target[0] + state.dist * Math.sin(state.phi) * Math.sin(state.theta),
+      state.target[1] + state.dist * Math.cos(state.phi),
+      state.target[2] + state.dist * Math.sin(state.phi) * Math.cos(state.theta)
+    ];
+    const aspect = w / Math.max(1, h);
+    const proj = mat4Perspective(42 * Math.PI / 180, aspect, Math.max(0.02, state.rBox * 0.003), state.rBox * 30);
+    const view = mat4LookAt(eye, state.target, [0, 1, 0]);
+    return { mvp: mat4Mul(proj, view), eye };
+  }
+
+  function projectPoint(mvp, x, y, z, w, h) {
+    const x4 = mvp[0] * x + mvp[4] * y + mvp[8] * z + mvp[12];
+    const y4 = mvp[1] * x + mvp[5] * y + mvp[9] * z + mvp[13];
+    const w4 = mvp[3] * x + mvp[7] * y + mvp[11] * z + mvp[15];
+    if (w4 <= 0.0001) return null;
+    const ndcX = x4 / w4;
+    const ndcY = y4 / w4;
+    return {
+      x: (ndcX * 0.5 + 0.5) * w,
+      y: (1 - (ndcY * 0.5 + 0.5)) * h
+    };
+  }
+
+  function render(now) {
+    requestAnimationFrame(render);
+    const dt = Math.min(0.1, (now - lastTime) / 1000);
+    lastTime = now;
+
+    if (!state.hasGenerated) {
+      gl.clearColor(0.025, 0.035, 0.06, 1);
+      gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+      overlayCtx.setTransform(1, 0, 0, 1, 0, 0);
+      overlayCtx.clearRect(0, 0, overlayCanvas.width, overlayCanvas.height);
+      return;
+    }
+
+    if (state.dynamicPoints && !state.paused &&
+        now - state.lastResampleTime >= state.resampleIntervalMs) {
+      state.lastResampleTime = now;
+      resampleCurrentPoints();
+    }
+
+    if (state.autoRotate) {
+      state.theta += dt * (state.speed / 120) * 0.7;
+    }
+
+    const cssW = stageEl.clientWidth;
+    const cssH = stageEl.clientHeight;
+    const dpr = state.dpr || 1;
+    const { mvp } = computeMVP(cssW, cssH);
+
+    gl.clearColor(0.025, 0.035, 0.06, 1);
+    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    gl.enable(gl.DEPTH_TEST);
+    gl.depthFunc(gl.LEQUAL);
+    gl.enable(gl.BLEND);
+
+    // 1. 点云
+    if (document.getElementById('chkPoints').checked && buffers.pointsCount > 0) {
+      gl.useProgram(progPoint);
+      gl.uniformMatrix4fv(loc.point.uMVP, false, mvp);
+      gl.uniform1i(loc.point.uClipMode, state.clipMode);
+      gl.uniform1f(loc.point.uClipFlip, state.clipFlip);
+      gl.uniform1f(loc.point.uAlpha, 0.85);
+      gl.uniform1f(loc.point.uDist, state.dist);
+      gl.uniform1f(loc.point.uPointSize, Math.max(2.6, 2.8 * dpr));
+
+      gl.bindBuffer(gl.ARRAY_BUFFER, buffers.pointsPos);
+      gl.enableVertexAttribArray(loc.point.aPos);
+      gl.vertexAttribPointer(loc.point.aPos, 3, gl.FLOAT, false, 0, 0);
+
+      gl.bindBuffer(gl.ARRAY_BUFFER, buffers.pointsCol);
+      gl.enableVertexAttribArray(loc.point.aColor);
+      gl.vertexAttribPointer(loc.point.aColor, 3, gl.FLOAT, false, 0, 0);
+
+      gl.blendFunc(gl.SRC_ALPHA, gl.ONE);
+      gl.depthMask(false);
+      gl.drawArrays(gl.POINTS, 0, buffers.pointsCount);
+      gl.depthMask(true);
+      gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+    }
+
+    // 2. 95% 等值面
+    if (document.getElementById('chkIso').checked && buffers.isoCount > 0 && isoData) {
+      gl.useProgram(progMesh);
+      gl.uniformMatrix4fv(loc.mesh.uMVP, false, mvp);
+      gl.uniform1i(loc.mesh.uClipMode, state.clipMode);
+      gl.uniform1f(loc.mesh.uClipFlip, state.clipFlip);
+      gl.uniform1f(loc.mesh.uAlpha, 0.22);
+
+      gl.bindBuffer(gl.ARRAY_BUFFER, buffers.isoPos);
+      gl.enableVertexAttribArray(loc.mesh.aPos);
+      gl.vertexAttribPointer(loc.mesh.aPos, 3, gl.FLOAT, false, 0, 0);
+
+      gl.bindBuffer(gl.ARRAY_BUFFER, buffers.isoNorm);
+      gl.enableVertexAttribArray(loc.mesh.aNormal);
+      gl.vertexAttribPointer(loc.mesh.aNormal, 3, gl.FLOAT, false, 0, 0);
+
+      gl.bindBuffer(gl.ARRAY_BUFFER, buffers.isoCol);
+      gl.enableVertexAttribArray(loc.mesh.aColor);
+      gl.vertexAttribPointer(loc.mesh.aColor, 3, gl.FLOAT, false, 0, 0);
+
+      gl.disable(gl.CULL_FACE);
+      gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+      gl.depthMask(false);
+      gl.drawArrays(gl.TRIANGLES, 0, buffers.isoCount);
+      gl.depthMask(true);
+    }
+
+    // 3. 轮廓线
+    if (document.getElementById('chkContour').checked && buffers.isoLineCount > 0) {
+      gl.useProgram(progLine);
+      gl.uniformMatrix4fv(loc.line.uMVP, false, mvp);
+      gl.uniform1i(loc.line.uClipMode, state.clipMode);
+      gl.uniform1f(loc.line.uClipFlip, state.clipFlip);
+      gl.uniform1f(loc.line.uAlpha, 0.42);
+
+      gl.bindBuffer(gl.ARRAY_BUFFER, buffers.isoLinePos);
+      gl.enableVertexAttribArray(loc.line.aPos);
+      gl.vertexAttribPointer(loc.line.aPos, 3, gl.FLOAT, false, 0, 0);
+      gl.disableVertexAttribArray(loc.line.aColor);
+      gl.vertexAttrib3f(loc.line.aColor, 0.45, 0.95, 0.90);
+
+      gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+      gl.depthMask(false);
+      gl.drawArrays(gl.LINES, 0, buffers.isoLineCount);
+      gl.depthMask(true);
+    }
+
+    // 4. 原子核
+    if (document.getElementById('chkNucleus').checked && buffers.nucleusCount > 0) {
+      gl.useProgram(progPoint);
+      gl.uniformMatrix4fv(loc.point.uMVP, false, mvp);
+      gl.uniform1i(loc.point.uClipMode, 0);
+      gl.uniform1f(loc.point.uClipFlip, 1);
+      gl.uniform1f(loc.point.uAlpha, 1.0);
+      gl.uniform1f(loc.point.uDist, state.dist);
+      gl.uniform1f(loc.point.uPointSize, 11 * dpr);
+
+      gl.bindBuffer(gl.ARRAY_BUFFER, buffers.nucleusPos);
+      gl.enableVertexAttribArray(loc.point.aPos);
+      gl.vertexAttribPointer(loc.point.aPos, 3, gl.FLOAT, false, 0, 0);
+
+      gl.bindBuffer(gl.ARRAY_BUFFER, buffers.nucleusCol);
+      gl.enableVertexAttribArray(loc.point.aColor);
+      gl.vertexAttribPointer(loc.point.aColor, 3, gl.FLOAT, false, 0, 0);
+
+      gl.blendFunc(gl.SRC_ALPHA, gl.ONE);
+      gl.drawArrays(gl.POINTS, 0, 1);
+      gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+    }
+
+    // 5. 2D 坐标轴叠加
+    overlayCtx.setTransform(1, 0, 0, 1, 0, 0);
+    overlayCtx.clearRect(0, 0, overlayCanvas.width, overlayCanvas.height);
+    overlayCtx.scale(dpr, dpr);
+    overlayCtx.lineCap = 'round';
+    overlayCtx.textAlign = 'center';
+    overlayCtx.textBaseline = 'middle';
+
+    if (document.getElementById('chkAxes').checked && axisVisualData) {
+      axisVisualData.axes.forEach(a => {
+        const p0 = projectPoint(mvp, a.p0[0], a.p0[1], a.p0[2], cssW, cssH);
+        const p1 = projectPoint(mvp, a.p1[0], a.p1[1], a.p1[2], cssW, cssH);
+        if (p0 && p1) {
+          overlayCtx.strokeStyle = a.color;
+          overlayCtx.globalAlpha = 0.78;
+          overlayCtx.lineWidth = 1.5;
+          overlayCtx.beginPath();
+          overlayCtx.moveTo(p0.x, p0.y);
+          overlayCtx.lineTo(p1.x, p1.y);
+          overlayCtx.stroke();
+        }
+        const lp = projectPoint(mvp, a.lp[0], a.lp[1], a.lp[2], cssW, cssH);
+        if (lp) {
+          overlayCtx.globalAlpha = 0.95;
+          overlayCtx.font = 'bold 12px sans-serif';
+          overlayCtx.fillStyle = a.color;
+          overlayCtx.fillText(a.label, lp.x, lp.y);
+        }
+      });
+
+      overlayCtx.strokeStyle = 'rgba(170,195,235,0.8)';
+      overlayCtx.fillStyle = '#c6d7f5';
+      overlayCtx.font = '10px sans-serif';
+      overlayCtx.lineWidth = 1.1;
+      overlayCtx.globalAlpha = 0.82;
+
+      axisVisualData.ticks.forEach(t => {
+        const pa = projectPoint(mvp, t.a[0], t.a[1], t.a[2], cssW, cssH);
+        const pb = projectPoint(mvp, t.b[0], t.b[1], t.b[2], cssW, cssH);
+        if (pa && pb) {
+          overlayCtx.beginPath();
+          overlayCtx.moveTo(pa.x, pa.y);
+          overlayCtx.lineTo(pb.x, pb.y);
+          overlayCtx.stroke();
+        }
+        const pt = projectPoint(mvp, t.tp[0], t.tp[1], t.tp[2], cssW, cssH);
+        if (pt) {
+          overlayCtx.fillText(t.text, pt.x, pt.y);
+        }
+      });
+      overlayCtx.globalAlpha = 1.0;
+    }
+  }
+
+  // ============================================================
+  // UI 事件
+  // ============================================================
+  const inputN = document.getElementById('inputN');
+  const inputL = document.getElementById('inputL');
+  const inputM = document.getElementById('inputM');
+  const hintL = document.getElementById('hintL');
+  const hintM = document.getElementById('hintM');
+
+  function updateInputHints() {
+    const nRaw = inputN.value.trim();
+    const lRaw = inputL.value.trim();
+
+    if (nRaw !== '' && Number(nRaw) >= 1) {
+      hintL.textContent = `0 ≤ l ≤ ${Number(nRaw) - 1}`;
+    } else {
+      hintL.textContent = '0 ≤ l ≤ n-1';
+    }
+
+    if (lRaw !== '' && Number(lRaw) >= 0) {
+      hintM.textContent = `-${Number(lRaw)} ≤ m ≤ +${Number(lRaw)}`;
+    } else {
+      hintM.textContent = '-l ≤ m ≤ +l';
+    }
+  }
+
+  inputN.addEventListener('input', updateInputHints);
+  inputL.addEventListener('input', updateInputHints);
+  inputM.addEventListener('input', updateInputHints);
+
+  [inputN, inputL, inputM].forEach(el => {
+    el.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') validateAndGenerate();
+    });
+  });
+
+  function resetToStandby() {
+    state.hasGenerated = false;
+    state.tokenIso++;
+    isoData = null;
+    currentResamplePlan = null;
+    buffers.pointsCount = 0;
+    buffers.isoCount = 0;
+    buffers.isoLineCount = 0;
+    buffers.nucleusCount = 0;
+
+    standbyOverlay.classList.remove('hidden');
+    showError('');
+
+    document.getElementById('orbitalName').textContent = '—';
+    document.getElementById('rmaxInfo').textContent = '最概然半径 r_max = —';
+    document.getElementById('topHud').textContent = '电子云图 · 等待输入';
+    document.getElementById('chartHeader').textContent = '径向概率分布';
+    document.getElementById('pointSummary').textContent = '';
+
+    drawRadialPlaceholder();
+  }
+
+  document.getElementById('hybridType').addEventListener('change', () => {
+    const val = document.getElementById('hybridType').value;
+    const pick = document.getElementById('hybridPick');
+
+    if (!val) {
+      pick.innerHTML = '<option value="">-- 请先选择杂化类型 --</option>';
+      return;
+    }
+
+    const defs = getHybridDefs(val);
+    pick.innerHTML = '<option value="-1" selected>全部（分色）</option>';
+    defs.orbs.forEach((orb, i) => {
+      const opt = document.createElement('option');
+      opt.value = String(i);
+      opt.textContent = `仅 ${orb.name}`;
+      pick.appendChild(opt);
+    });
+    showError('');
+  });
+
+  document.getElementById('modeAtomic').addEventListener('click', () => {
+    document.getElementById('modeAtomic').classList.add('active');
+    document.getElementById('modeHybrid').classList.remove('active');
+    document.getElementById('atomicControls').style.display = '';
+    document.getElementById('hybridControls').style.display = 'none';
+
+    inputN.value = '';
+    inputL.value = '';
+    inputM.value = '';
+    updateInputHints();
+    resetToStandby();
+  });
+
+  document.getElementById('modeHybrid').addEventListener('click', () => {
+    document.getElementById('modeHybrid').classList.add('active');
+    document.getElementById('modeAtomic').classList.remove('active');
+    document.getElementById('atomicControls').style.display = 'none';
+    document.getElementById('hybridControls').style.display = '';
+
+    document.getElementById('hybridType').value = '';
+    document.getElementById('hybridPick').innerHTML = '<option value="">-- 请先选择杂化类型 --</option>';
+    resetToStandby();
+  });
+
+  document.getElementById('btnGenerate').addEventListener('click', validateAndGenerate);
+
+  document.getElementById('btnPause').addEventListener('click', () => {
+    if (!state.hasGenerated) return;
+    state.paused = !state.paused;
+    document.getElementById('btnPause').textContent = state.paused ? '继续刷新' : '暂停刷新';
+    if (!state.paused) state.lastResampleTime = performance.now();
+  });
+
+  document.getElementById('btnResample').addEventListener('click', () => {
+    if (!state.hasGenerated || state.paused) return;
+    resampleCurrentPoints();
+    state.lastResampleTime = performance.now();
+  });
+
+  document.getElementById('btnFrontView').addEventListener('click', () => {
+    state.theta = 0;
+    state.phi = Math.PI / 2;
+    state.target = [0, 0, 0];
+  });
+
+  document.getElementById('btnResetView').addEventListener('click', () => {
+    state.theta = 0.85;
+    state.phi = 1.05;
+    state.target = [0, 0, 0];
+    setZoom(1.0);
+  });
+
+  document.getElementById('sliderZoom').addEventListener('input', (e) => {
+    setZoom(parseFloat(e.target.value));
+  });
+
+  document.getElementById('btnZoomIn').addEventListener('click', () => {
+    setZoom(state.zoom * 1.25);
+  });
+
+  document.getElementById('btnZoomOut').addEventListener('click', () => {
+    setZoom(state.zoom / 1.25);
+  });
+
+  document.getElementById('sliderInterval').addEventListener('input', (e) => {
+    state.resampleIntervalMs = parseInt(e.target.value, 10);
+    document.getElementById('valInterval').textContent =
+      (state.resampleIntervalMs / 1000).toFixed(1) + 's';
+  });
+
+  document.getElementById('sliderSpeed').addEventListener('input', (e) => {
+    state.speed = parseInt(e.target.value, 10);
+    document.getElementById('valSpeed').textContent = String(state.speed);
+  });
+
+  document.getElementById('chkDynamic').addEventListener('change', (e) => {
+    state.dynamicPoints = e.target.checked;
+    if (state.dynamicPoints) state.lastResampleTime = performance.now();
+  });
+
+  document.getElementById('chkRotate').addEventListener('change', (e) => {
+    state.autoRotate = e.target.checked;
+  });
+
+  document.getElementById('chkIso').addEventListener('change', (e) => {
+    if (e.target.checked && state.hasGenerated && buffers.isoCount === 0) {
+      const defsToBuild = [];
+      if (currentDef) defsToBuild.push({ def: currentDef, color: [0.16, 0.85, 0.78] });
+      scheduleIsoUpdate(defsToBuild, state.rBox);
+    }
+  });
+
+  document.getElementById('chkContour').addEventListener('change', (e) => {
+    if (e.target.checked && state.hasGenerated && buffers.isoLineCount === 0) {
+      const defsToBuild = [];
+      if (currentDef) defsToBuild.push({ def: currentDef, color: [0.16, 0.85, 0.78] });
+      scheduleIsoUpdate(defsToBuild, state.rBox);
+    }
+  });
+
+  document.querySelectorAll('#clipButtons button[data-clip]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('#clipButtons button[data-clip]').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      const m = btn.dataset.clip;
+      state.clipMode = m === 'none' ? 0 : m === 'xy' ? 1 : m === 'xz' ? 2 : 3;
+      state.clipFlip = 1;
+    });
+  });
+
+  document.getElementById('btnFlipClip').addEventListener('click', () => {
+    state.clipFlip = -state.clipFlip;
+  });
+
+  window.addEventListener('resize', () => {
+    resize();
+    if (state.hasGenerated && currentDef) {
+      const info = document.getElementById('rmaxInfo').textContent;
+      const m = info.match(/=\s*([\d.]+)/);
+      const rPeak = m ? parseFloat(m[1]) : 10;
+      drawRadialChart(currentDef, rPeak);
+    } else {
+      drawRadialPlaceholder();
+    }
+  });
+
+  // ============================================================
+  // 初始化：不生成、不填默认参数
+  // ============================================================
+  updateInputHints();
+  resize();
+  drawRadialPlaceholder();
+  requestAnimationFrame(render);
+
+})();
+</script>
+</body>
+</html>
